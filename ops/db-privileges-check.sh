@@ -63,7 +63,7 @@ expect_denied() {
 
 expect_ok app_ro "$ro_password" "SELECT current_user, count(*) AS exhibitions FROM exhibitions;"
 expect_denied app_ro "$ro_password" "INSERT INTO exhibitions (title) VALUES ('should fail');" "permission denied"
-expect_ok app_rw "$rw_password" "INSERT INTO exhibitions (title, artist) VALUES ('Privilege test', 'check') RETURNING id;"
+expect_ok app_rw "$rw_password" "INSERT INTO exhibitions (title, artist, venue, description, created_at) VALUES ('Privilege test', 'check', 'check', '', now()) RETURNING id;"
 expect_ok app_rw "$rw_password" "DELETE FROM exhibitions WHERE title = 'Privilege test';"
 expect_denied app_rw "$rw_password" "DROP TABLE exhibitions;" "must be owner"
 
