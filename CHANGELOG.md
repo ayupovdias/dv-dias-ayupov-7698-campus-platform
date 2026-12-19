@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Added
+
+- Backup and restore jobs: `ops/db-job.sh backup` and `ops/db-job.sh restore latest`.
+- Database password rotation through Secrets Manager and External Secrets Operator.
+- Least privilege check for the roles admin, app_rw and app_ro, and the passwordcheck policy check.
+- Load test for the HPA, zero-downtime check, node failure drill and request tracing in CloudWatch Logs.
+
+### Fixed
+
+- The dependency audit gate blocked a vulnerable package; the dependency was removed.
+
 ## [0.1.0]
 
 ### Added
