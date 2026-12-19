@@ -44,7 +44,7 @@ if ! terraform -chdir="${REPO_ROOT}/terraform" state list 2>/dev/null | grep -q 
     fi
   fi
 fi
-terraform -chdir="${REPO_ROOT}/terraform" apply -input=false -auto-approve -target=module.vpc -target=module.eks
+terraform -chdir="${REPO_ROOT}/terraform" apply -input=false -auto-approve -target=module.vpc -target=module.eks -target=module.ebs_csi_pod_identity
 
 log "step 3/5: everything else (IAM, ECR, S3, secrets, logs, add-ons)"
 terraform -chdir="${REPO_ROOT}/terraform" apply -input=false -auto-approve

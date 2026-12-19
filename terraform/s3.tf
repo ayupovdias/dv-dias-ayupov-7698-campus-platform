@@ -37,14 +37,37 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   }
 }
 
-resource "aws_s3_bucket_public_access_block" "this" {
-  for_each = local.buckets
+resource "aws_s3_bucket_public_access_block" "backups" {
+  bucket                  = aws_s3_bucket.backups.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_public_access_block" "attachments" {
+  for_each = aws_s3_bucket.attachments
 
   bucket                  = each.value.id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
+}
+
+moved {
+  from = aws_s3_bucket_public_access_block.this["backups"]
+  to   = aws_s3_bucket_public_access_block.backups
+}
+
+moved {
+  from = aws_s3_bucket_public_access_block.this["attachments-prod"]
+  to   = aws_s3_bucket_public_access_block.attachments["prod"]
+}
+
+moved {
+  from = aws_s3_bucket_public_access_block.this["attachments-staging"]
+  to   = aws_s3_bucket_public_access_block.attachments["staging"]
 }
 
 resource "aws_s3_bucket_ownership_controls" "this" {
@@ -82,7 +105,7 @@ resource "aws_s3_bucket_policy" "this" {
   for_each   = local.buckets
   bucket     = each.value.id
   policy     = data.aws_iam_policy_document.tls_only[each.key].json
-  depends_on = [aws_s3_bucket_public_access_block.this]
+  depends_on = [aws_s3_bucket_public_access_block.backups, aws_s3_bucket_public_access_block.attachments]
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "backups" {
