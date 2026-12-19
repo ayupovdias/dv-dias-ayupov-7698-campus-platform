@@ -12,6 +12,22 @@ data "aws_iam_openid_connect_provider" "github" {
 
 locals {
   github_oidc_provider_arn = var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+  github_owner             = split("/", var.github_repository)[0]
+  github_repo_name         = split("/", var.github_repository)[1]
+
+  github_sub_prefixes = [
+    "repo:${var.github_repository}",
+    "repo:${local.github_owner}@*/${local.github_repo_name}@*",
+  ]
+
+  github_sub_patterns = flatten([
+    for prefix in local.github_sub_prefixes : [
+      "${prefix}:ref:refs/heads/main",
+      "${prefix}:ref:refs/tags/v*",
+      "${prefix}:environment:staging",
+      "${prefix}:environment:prod",
+    ]
+  ])
 }
 
 data "aws_iam_policy_document" "github_assume" {
@@ -33,12 +49,7 @@ data "aws_iam_policy_document" "github_assume" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values = [
-        "repo:${var.github_repository}:ref:refs/heads/main",
-        "repo:${var.github_repository}:ref:refs/tags/v*",
-        "repo:${var.github_repository}:environment:staging",
-        "repo:${var.github_repository}:environment:prod",
-      ]
+      values   = local.github_sub_patterns
     }
   }
 }
