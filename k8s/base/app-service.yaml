@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-dias-ayupov-7698-app
+  labels:
+    app.kubernetes.io/name: dv-dias-ayupov-7698-app
+    app.kubernetes.io/component: app
+    app.kubernetes.io/part-of: dv-dias-ayupov-7698
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: dv-dias-ayupov-7698-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

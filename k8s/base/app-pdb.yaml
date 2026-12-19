@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dv-dias-ayupov-7698-app
+  labels:
+    app.kubernetes.io/name: dv-dias-ayupov-7698-app
+    app.kubernetes.io/part-of: dv-dias-ayupov-7698
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dv-dias-ayupov-7698-app

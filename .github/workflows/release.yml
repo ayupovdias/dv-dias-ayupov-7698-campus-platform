@@ -1,0 +1,106 @@
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  PREFIX: dv-dias-ayupov-7698
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  EKS_CLUSTER: ${{ vars.EKS_CLUSTER }}
+
+jobs:
+  promote:
+    name: promote
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v4
+      - name: Add the semver tag to the images that main already built and scanned
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          for repo in campus-app ops; do
+            name="${PREFIX}-${repo}"
+            if ! aws ecr describe-images --repository-name "$name" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+              echo "::error::${name}:${GITHUB_SHA} is not in ECR. Merge the commit to main first."
+              exit 1
+            fi
+            if aws ecr describe-images --repository-name "$name" --image-ids "imageTag=${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+              echo "${name}:${GITHUB_REF_NAME} already exists"
+              continue
+            fi
+            docker buildx imagetools create --tag "${REGISTRY}/${name}:${GITHUB_REF_NAME}" "${REGISTRY}/${name}:${GITHUB_SHA}"
+          done
+          aws ecr describe-images --repository-name "${PREFIX}-campus-app" --image-ids "imageTag=${GITHUB_REF_NAME}" \
+            --query 'imageDetails[0].[imageTags,imageDigest,imageSizeInBytes]' --output json
+
+  deploy-prod:
+    name: deploy-prod
+    needs: promote
+    runs-on: ubuntu-24.04
+    environment:
+      name: prod
+      url: ${{ steps.health.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: azure/setup-kubectl@v5
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER"
+      - name: Deploy the release to prod
+        run: bash ops/deploy.sh prod "$GITHUB_REF_NAME" "$GITHUB_SHA"
+      - id: health
+        name: Health check through the load balancer
+        run: |
+          host=""
+          for attempt in $(seq 1 30); do
+            host="$(kubectl -n "${PREFIX}-prod" get ingress "${PREFIX}-app" -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
+            [ -n "$host" ] && break
+            sleep 10
+          done
+          [ -n "$host" ] || { echo "::error::the ingress has no address"; exit 1; }
+          echo "url=http://${host}" >> "$GITHUB_OUTPUT"
+          bash ops/healthcheck.sh "http://${host}" --retries 30 --delay 10
+
+  github-release:
+    name: github-release
+    needs: deploy-prod
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the GitHub Release with notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v version="$version" '
+            index($0, "## [" version "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          [ -s release-notes.md ] || echo "Release ${GITHUB_REF_NAME}" > release-notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
+          fi

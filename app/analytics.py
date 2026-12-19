@@ -1,10 +1,3 @@
-"""Optional ClickHouse side-store: every write is also recorded as an event.
-
-Enabled only when CLICKHOUSE_URL is set, e.g.
-clickhouse://analytics:${PASSWORD}@clickhouse:8123/campus
-Failures are logged and never break the main request.
-"""
-
 import logging
 from datetime import UTC, datetime
 
@@ -32,7 +25,7 @@ class Analytics:
             self.client = clickhouse_connect.get_client(dsn=url)
             self.client.command(DDL)
             log.info("clickhouse analytics enabled")
-        except Exception as exc:  # analytics must never take the app down
+        except Exception as exc:
             log.warning("clickhouse unavailable, analytics disabled: %s", type(exc).__name__)
             self.client = None
 

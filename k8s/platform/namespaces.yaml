@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dv-dias-ayupov-7698-prod
+  labels:
+    app.kubernetes.io/part-of: dv-dias-ayupov-7698
+    environment: prod
+    elbv2.k8s.aws/pod-readiness-gate-inject: enabled
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dv-dias-ayupov-7698-staging
+  labels:
+    app.kubernetes.io/part-of: dv-dias-ayupov-7698
+    environment: staging
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

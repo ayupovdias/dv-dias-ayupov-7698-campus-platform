@@ -1,0 +1,13 @@
+misconfigurations:
+  - id: AWS-0132
+    statement: S3 buckets use SSE-S3 (AES-256) encryption at rest. A customer managed KMS key adds cost and IAM work and does not change the risk for this course data.
+  - id: AVD-AWS-0132
+    statement: Same exception as AWS-0132 for the old check ID format.
+  - id: KSV-0056
+    paths:
+      - k8s/platform/deployer-rbac.yaml
+    statement: The CI/CD role must create the Service, Ingress and NetworkPolicy of the app. The ClusterRole is bound only inside the prod and staging namespaces.
+  - id: AVD-KSV-0056
+    paths:
+      - k8s/platform/deployer-rbac.yaml
+    statement: Same exception as KSV-0056 for the old check ID format.

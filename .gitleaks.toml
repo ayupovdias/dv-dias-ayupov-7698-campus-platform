@@ -1,0 +1,8 @@
+title = "dv-dias-ayupov-7698 gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder values for local development only, never used in the cloud"
+paths = ['''^\.env\.example$''']

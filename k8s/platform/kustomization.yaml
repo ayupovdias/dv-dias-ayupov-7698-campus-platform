@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespaces.yaml
+  - storage-class.yaml
+  - cluster-secret-stores.yaml
+  - grafana-admin-secret.yaml
+  - deployer-rbac.yaml
+  - alert-rules.yaml
+
+configMapGenerator:
+  - name: dv-dias-ayupov-7698-dashboard
+    namespace: dv-dias-ayupov-7698-monitoring
+    files:
+      - dashboards/art-exhibitions.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+        app.kubernetes.io/part-of: dv-dias-ayupov-7698
