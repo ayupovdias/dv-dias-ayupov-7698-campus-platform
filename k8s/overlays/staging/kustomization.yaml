@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: dv-dias-ayupov-7698-staging
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: dv-dias-ayupov-7698-app-config
+    behavior: merge
+    literals:
+      - BUCKET=dv-dias-ayupov-7698-attachments-staging
+
+patches:
+  - target:
+      group: external-secrets.io
+      kind: ExternalSecret
+    patch: |-
+      - op: replace
+        path: /spec/secretStoreRef/name
+        value: dv-dias-ayupov-7698-staging
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: dv-dias-ayupov-7698-app
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3

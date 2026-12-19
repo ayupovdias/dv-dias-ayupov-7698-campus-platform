@@ -1,0 +1,74 @@
+name: cd
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cd-main
+  cancel-in-progress: false
+
+env:
+  PREFIX: dv-dias-ayupov-7698
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  EKS_CLUSTER: ${{ vars.EKS_CLUSTER }}
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+
+jobs:
+  build-push:
+    name: build-push
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build, scan and push images tagged with the git SHA
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          if aws ecr describe-images --repository-name "${PREFIX}-campus-app" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "images for ${GITHUB_SHA} are already in ECR"
+            exit 0
+          fi
+          app="${REGISTRY}/${PREFIX}-campus-app:${GITHUB_SHA}"
+          ops="${REGISTRY}/${PREFIX}-ops:${GITHUB_SHA}"
+          docker build -t "$app" .
+          docker build -t "$ops" ops
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$app"
+          docker push "$app"
+          docker push "$ops"
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep "${GITHUB_SHA}"
+
+  deploy-staging:
+    name: deploy-staging
+    needs: build-push
+    runs-on: ubuntu-24.04
+    environment:
+      name: staging
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: azure/setup-kubectl@v5
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER"
+      - name: Deploy the SHA image to staging
+        run: bash ops/deploy.sh staging "$GITHUB_SHA" "$GITHUB_SHA"
+      - name: Smoke test through a port-forward
+        run: |
+          kubectl -n "${PREFIX}-staging" port-forward "svc/${PREFIX}-app" 8080:80 > /tmp/port-forward.log 2>&1 &
+          sleep 5
+          bash ops/healthcheck.sh http://127.0.0.1:8080 --retries 10 --delay 3
+          bash ops/check-password-policy.sh http://127.0.0.1:8080

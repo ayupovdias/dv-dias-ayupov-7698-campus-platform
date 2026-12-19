@@ -1,8 +1,6 @@
-"""Database access with SQLAlchemy 2.x (PostgreSQL or MySQL; SQLite only for tests)."""
+from datetime import UTC, date, datetime
 
-from datetime import UTC, datetime
-
-from sqlalchemy import DateTime, Integer, String, Text, create_engine, func, select, text
+from sqlalchemy import Date, DateTime, Integer, String, Text, create_engine, func, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -11,11 +9,15 @@ class Base(DeclarativeBase):
     pass
 
 
-class Item(Base):
-    __tablename__ = "items"
+class Exhibition(Base):
+    __tablename__ = "exhibitions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(200))
+    artist: Mapped[str] = mapped_column(String(200), default="")
+    venue: Mapped[str] = mapped_column(String(200), default="")
+    opens_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    closes_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     description: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
     attachment_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
@@ -45,6 +47,6 @@ class Database:
         except Exception:
             return False
 
-    def count_items(self) -> int:
+    def count_exhibitions(self) -> int:
         with self.session() as s:
-            return s.scalar(select(func.count()).select_from(Item)) or 0
+            return s.scalar(select(func.count()).select_from(Exhibition)) or 0

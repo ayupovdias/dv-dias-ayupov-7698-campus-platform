@@ -1,25 +1,187 @@
-# Starting point only: lint + tests. Extending it (build, security scans,
-# push to a registry, deploy, rollback) is part of your project.
 name: ci
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
-  pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+  GITLEAKS_VERSION: 8.30.1
+  TERRAFORM_VERSION: 1.17.3
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  lint-test:
+    name: lint-test
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
-      - run: ruff check . && ruff format --check .
-      - run: pytest -q
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Unit tests
+        run: pytest -q
+      - name: Shell syntax
+        run: |
+          shopt -s nullglob
+          for script in ops/*.sh k8s/base/postgres/*.sh; do
+            bash -n "$script"
+            echo "syntax ok: $script"
+          done
+      - uses: azure/setup-kubectl@v5
+        if: hashFiles('k8s/**/kustomization.yaml') != ''
+      - name: Render Kubernetes manifests
+        if: hashFiles('k8s/**/kustomization.yaml') != ''
+        run: |
+          for dir in k8s/platform k8s/overlays/staging k8s/overlays/prod; do
+            kubectl kustomize "$dir" > /dev/null
+            echo "rendered $dir"
+          done
+      - uses: hashicorp/setup-terraform@v4
+        if: hashFiles('terraform/**/*.tf') != ''
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: Terraform fmt and validate
+        if: hashFiles('terraform/**/*.tf') != ''
+        run: |
+          terraform fmt -check -recursive terraform
+          for dir in terraform/bootstrap terraform; do
+            if [ -f "$dir/versions.tf" ] || [ -f "$dir/main.tf" ]; then
+              terraform -chdir="$dir" init -backend=false -input=false
+              terraform -chdir="$dir" validate
+            fi
+          done
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+      - name: Scan the whole git history
+        run: gitleaks git --redact --verbose --exit-code 1 .
+
+  pip-audit:
+    name: pip-audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: Audit runtime dependencies
+        run: pip-audit --requirement requirements.txt --progress-spinner off
+
+  iac-scan:
+    name: iac-scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Trivy config scan of Terraform, Kubernetes manifests and Dockerfiles
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" config \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignorefile .trivyignore.yaml \
+            --tf-exclude-downloaded-modules \
+            --skip-dirs .git \
+            .
+
+  image-scan:
+    name: image-scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app image
+        run: docker build -t campus-app:ci .
+      - name: Build the ops image
+        if: hashFiles('ops/Dockerfile') != ''
+        run: docker build -t campus-ops:ci ops
+      - name: Image size and user
+        run: |
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -E '^campus-(app|ops):ci'
+          test "$(docker run --rm --entrypoint id campus-app:ci -u)" = "10001"
+      - name: Trivy scan of the app image, blocking on HIGH and CRITICAL
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src" -w /src "$TRIVY_IMAGE" image \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            --ignorefile .trivyignore.yaml \
+            campus-app:ci
+      - name: Trivy scan of the ops image, report only
+        if: hashFiles('ops/Dockerfile') != ''
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 0 \
+            campus-ops:ci
+
+  password-policy:
+    name: password-policy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Start the app with the variant policy
+        env:
+          DB_URL: sqlite:////tmp/ci.db
+          STORAGE_BACKEND: local
+          BUCKET: /tmp/uploads
+          PASSWORD_MIN_LENGTH: "16"
+          PASSWORD_REQUIRE_SYMBOL: "false"
+        run: |
+          SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          export SECRET_KEY
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/app.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/healthz && exit 0
+            sleep 1
+          done
+          cat /tmp/app.log
+          exit 1
+      - name: Weak passwords must fail, strong passwords must pass
+        run: bash ops/check-password-policy.sh http://127.0.0.1:8000
+
+  conventional-title:
+    name: conventional-title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: PR title follows Conventional Commits
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          echo "title: $TITLE"
+          echo "$TITLE" | grep -Eq '^(feat|fix|docs|ci|build|chore|refactor|test|perf|revert)(\([a-z0-9-]+\))?!?: .+'

@@ -1,10 +1,3 @@
-"""Object storage for attachments: local directory, Amazon S3 or Google Cloud Storage.
-
-Credentials are never read here: boto3 and google-cloud-storage use their
-default chains (instance role / service account / env), which is what the
-project requires. boto3 also honours AWS_ENDPOINT_URL (moto, MinIO...).
-"""
-
 from pathlib import Path
 
 

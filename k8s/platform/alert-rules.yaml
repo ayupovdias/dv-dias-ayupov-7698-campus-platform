@@ -1,0 +1,72 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: dv-dias-ayupov-7698-alerts
+  namespace: dv-dias-ayupov-7698-monitoring
+  labels:
+    app.kubernetes.io/part-of: dv-dias-ayupov-7698
+spec:
+  groups:
+    - name: dv-dias-ayupov-7698-app
+      rules:
+        - alert: ArtExhibitionsHighErrorRate
+          expr: |
+            100 * sum by (namespace) (rate(http_requests_total{namespace=~"dv-dias-ayupov-7698-(prod|staging)", status=~"5.."}[5m]))
+              / clamp_min(sum by (namespace) (rate(http_requests_total{namespace=~"dv-dias-ayupov-7698-(prod|staging)"}[5m])), 0.001)
+              > 2
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "5xx error rate is above 2% in {{ $labels.namespace }}"
+            description: "{{ $value | printf \"%.1f\" }}% of requests ended with a 5xx status in the last 5 minutes."
+        - alert: ArtExhibitionsHighLatencyP95
+          expr: |
+            1000 * histogram_quantile(0.95,
+              sum by (namespace, le) (rate(http_request_duration_seconds_bucket{namespace=~"dv-dias-ayupov-7698-(prod|staging)", route!="/metrics"}[5m])))
+              > 600
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "p95 latency is above 600 ms in {{ $labels.namespace }}"
+            description: "95% of requests are faster than {{ $value | printf \"%.0f\" }} ms. The limit is 600 ms."
+        - alert: ArtExhibitionsAppDown
+          expr: |
+            sum by (namespace) (kube_deployment_status_replicas_available{namespace=~"dv-dias-ayupov-7698-(prod|staging)", deployment="dv-dias-ayupov-7698-app"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "No ready app pods in {{ $labels.namespace }}"
+            description: "The Art Exhibitions app has no available replicas."
+        - alert: ArtExhibitionsPodRestarting
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace=~"dv-dias-ayupov-7698-(prod|staging)"}[15m]) > 2
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.pod }} restarts often"
+            description: "Container {{ $labels.container }} restarted more than 2 times in 15 minutes."
+    - name: dv-dias-ayupov-7698-database
+      rules:
+        - alert: ArtExhibitionsPostgresDown
+          expr: |
+            pg_up{namespace=~"dv-dias-ayupov-7698-(prod|staging)"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PostgreSQL is down in {{ $labels.namespace }}"
+            description: "postgres-exporter cannot connect to the database."
+        - alert: ArtExhibitionsBackupTooOld
+          expr: |
+            (time() - kube_cronjob_status_last_successful_time{namespace="dv-dias-ayupov-7698-prod", cronjob="dv-dias-ayupov-7698-backup"} > 26 * 3600)
+              and kube_cronjob_status_last_successful_time{namespace="dv-dias-ayupov-7698-prod", cronjob="dv-dias-ayupov-7698-backup"} > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "No successful database backup in the last 26 hours"
+            description: "The backup CronJob runs every day at 04:45 UTC. Check the job logs."

@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - service-accounts.yaml
+  - external-secrets.yaml
+  - postgres-service.yaml
+  - postgres-statefulset.yaml
+  - postgres-networkpolicy.yaml
+  - postgres-exporter.yaml
+  - app-service.yaml
+  - app-deployment.yaml
+  - app-hpa.yaml
+  - app-pdb.yaml
+  - app-servicemonitor.yaml
+
+configMapGenerator:
+  - name: dv-dias-ayupov-7698-app-config
+    literals:
+      - APP_NAME=Art Exhibitions
+      - APP_OWNER=Dias Aiupov (S23069825)
+      - DB_URL=postgresql+psycopg://app_rw:${DB_PASSWORD}@dv-dias-ayupov-7698-postgres:5432/campus
+      - DB_PASSWORD_FILE=/run/secrets/db/app-rw-password
+      - SECRET_KEY_FILE=/run/secrets/app/secret-key
+      - DB_CREATE_SCHEMA=false
+      - STORAGE_BACKEND=s3
+      - BUCKET=dv-dias-ayupov-7698-attachments-prod
+      - AWS_REGION=us-east-1
+      - AWS_DEFAULT_REGION=us-east-1
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+      - PASSWORD_MIN_LENGTH=16
+      - PASSWORD_REQUIRE_SYMBOL=false
+  - name: dv-dias-ayupov-7698-postgres-init
+    files:
+      - postgres/10-roles.sh
+      - postgres/roles.sql

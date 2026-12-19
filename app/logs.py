@@ -1,11 +1,9 @@
-"""Structured logging: one JSON object per line, secrets redacted."""
-
 import json
 import logging
 import sys
 from datetime import UTC, datetime
 
-EXTRA_FIELDS = ("request_id", "method", "path", "status", "duration_ms", "event")
+EXTRA_FIELDS = ("request_id", "method", "path", "status", "duration_ms", "event", "exhibition_id")
 
 
 class JsonFormatter(logging.Formatter):
@@ -25,8 +23,6 @@ class JsonFormatter(logging.Formatter):
 
 
 class RedactFilter(logging.Filter):
-    """Replaces known secret values with *** wherever they appear."""
-
     def __init__(self, secrets: list[str]):
         super().__init__()
         self.secrets = secrets
@@ -49,7 +45,7 @@ def setup_logging(level: str, fmt: str, secrets: list[str]) -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level)
-    for name in ("uvicorn", "uvicorn.error"):  # uvicorn's own lines go through our handler too
+    for name in ("uvicorn", "uvicorn.error"):
         logging.getLogger(name).handlers.clear()
         logging.getLogger(name).propagate = True
-    logging.getLogger("uvicorn.access").disabled = True  # we log requests ourselves
+    logging.getLogger("uvicorn.access").disabled = True

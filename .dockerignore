@@ -11,6 +11,12 @@ __pycache__
 data
 tests
 deploy
+docs
+k8s
+ops
+terraform
 *.md
 Makefile
 compose.yaml
+.trivyignore.yaml
+.gitleaks.toml

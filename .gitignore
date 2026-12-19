@@ -9,12 +9,33 @@ __pycache__/
 .ruff_cache/
 data/
 .DS_Store
-# Terraform
 .terraform/
 *.tfstate
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
-# keys
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+k8s/.deploy/
+kubeconfig
+*.kubeconfig
+.kube/
 *.pem
 *.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials
+.aws/
+secrets.json
+*.dump
+*.sql.gz
