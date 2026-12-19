@@ -30,6 +30,7 @@ module "eks" {
       before_compute = true
     }
     aws-ebs-csi-driver = {
+      resolve_conflicts_on_create = "OVERWRITE"
       pod_identity_association = [
         {
           role_arn        = module.ebs_csi_pod_identity.iam_role_arn
